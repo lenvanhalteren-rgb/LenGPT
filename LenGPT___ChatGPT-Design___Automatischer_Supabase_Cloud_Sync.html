@@ -1,0 +1,1534 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#212121" />
+  <title>LenGPT</title>
+  <style>
+    /* =====================================================================
+       Minimalistisches ChatGPT-Design (#212121 Canvas / #171717 Sidebar)
+       ===================================================================== */
+    :root {
+      --bg-main: #212121;
+      --bg-sidebar: #171717;
+      --bg-surface: #2f2f2f;
+      --bg-surface-hover: #3a3a3a;
+      --bg-input: #2f2f2f;
+      --bg-modal: #262626;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-main: #ececec;
+      --text-secondary: #b4b4b4;
+      --text-muted: #8e8e8e;
+      --accent: #10a37f;
+      --accent-hover: #0e906f;
+      --saving: #f59e0b;
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.15);
+      --sidebar-width: 260px;
+      --radius-lg: 24px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex;
+      height: 100dvh;
+      width: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Sidebar Drawer (#171717) */
+    .sidebar {
+      width: var(--sidebar-width);
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 40;
+      transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), margin-left 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .sidebar.collapsed {
+      margin-left: calc(var(--sidebar-width) * -1);
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      z-index: 35;
+      backdrop-filter: blur(2px);
+    }
+
+    @media (max-width: 820px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        margin-left: 0 !important;
+        transform: translateX(-100%);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
+      }
+      .sidebar.open-mobile {
+        transform: translateX(0);
+      }
+      .sidebar-backdrop.visible {
+        display: block;
+      }
+    }
+
+    .sidebar-top {
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .new-chat-btn {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 0.88rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .new-chat-btn:hover {
+      background: var(--bg-surface);
+    }
+
+    .sidebar-section-label {
+      padding: 12px 16px 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+    }
+
+    .chat-history-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .history-item:hover {
+      background: #242424;
+      color: var(--text-main);
+    }
+
+    .history-item.active {
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-weight: 500;
+    }
+
+    .history-title {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-del-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 4px;
+      border-radius: 6px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.15s, color 0.15s, background 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.82rem;
+    }
+
+    .history-item:hover .history-del-btn,
+    .history-item.active .history-del-btn {
+      opacity: 1;
+    }
+
+    .history-del-btn:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sidebar-action-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: transparent;
+      border: none;
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+      font-size: 0.88rem;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease;
+    }
+
+    .sidebar-action-btn:hover {
+      background: var(--bg-surface);
+    }
+
+    /* Main Area (#212121) */
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100dvh;
+      background: var(--bg-main);
+      position: relative;
+    }
+
+    .top-header {
+      height: 56px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      padding-top: env(safe-area-inset-top);
+      background: rgba(33, 33, 33, 0.92);
+      backdrop-filter: blur(8px);
+      z-index: 15;
+    }
+
+    .header-left, .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 1.15rem;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--bg-surface);
+      color: var(--text-main);
+    }
+
+    .model-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: var(--text-main);
+      letter-spacing: -0.01em;
+    }
+
+    .sync-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      transition: color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .sync-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: background 0.2s ease;
+    }
+
+    .sync-indicator.online .sync-dot {
+      background: var(--accent);
+      box-shadow: 0 0 6px rgba(16, 163, 127, 0.5);
+    }
+
+    .sync-indicator.saving .sync-dot {
+      background: var(--saving);
+    }
+
+    .sync-indicator.offline .sync-dot {
+      background: var(--text-muted);
+    }
+
+    /* Chat Scroll Area */
+    .chat-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 16px 24px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .chat-container {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      flex: 1;
+    }
+
+    /* Welcome Screen */
+    .welcome-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 32px 16px;
+      gap: 18px;
+    }
+
+    .welcome-logo {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--text-main);
+      color: #171717;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1.4rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .welcome-screen h2 {
+      font-size: 1.65rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .welcome-screen p {
+      max-width: 420px;
+      color: var(--text-secondary);
+      font-size: 0.94rem;
+      line-height: 1.5;
+    }
+
+    .suggestion-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      width: 100%;
+      max-width: 520px;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 560px) {
+      .suggestion-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .suggestion-card {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      text-align: left;
+      color: var(--text-secondary);
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .suggestion-card:hover {
+      background: var(--bg-surface);
+      border-color: var(--border-strong);
+      color: var(--text-main);
+    }
+
+    .suggestion-card strong {
+      display: block;
+      color: var(--text-main);
+      font-size: 0.88rem;
+      margin-bottom: 2px;
+    }
+
+    /* Message Rows */
+    .msg-row {
+      display: flex;
+      gap: 14px;
+      width: 100%;
+      animation: msgFade 0.18s ease-out;
+    }
+
+    @keyframes msgFade {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg-row.user {
+      justify-content: flex-end;
+    }
+
+    .msg-row.bot {
+      justify-content: flex-start;
+      align-items: flex-start;
+    }
+
+    .bot-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text-main);
+      font-weight: 700;
+      font-size: 0.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .msg-content {
+      display: flex;
+      flex-direction: column;
+      max-width: 82%;
+      gap: 4px;
+    }
+
+    .msg-row.user .msg-bubble {
+      background: var(--bg-surface);
+      color: var(--text-main);
+      padding: 11px 16px;
+      border-radius: 20px;
+      font-size: 0.96rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg-row.bot .msg-bubble {
+      background: transparent;
+      color: var(--text-main);
+      padding: 4px 0;
+      font-size: 0.96rem;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg-meta {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .msg-row.user .msg-meta {
+      text-align: right;
+      padding-right: 4px;
+    }
+
+    /* Floating Pill Input Bar (Safe Area Support) */
+    .composer-wrapper {
+      flex-shrink: 0;
+      width: 100%;
+      padding: 8px 16px calc(14px + env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, rgba(33, 33, 33, 0) 0%, var(--bg-main) 28%);
+    }
+
+    .composer-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .pill-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 8px 10px 8px 18px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+      transition: border-color 0.15s ease;
+    }
+
+    .pill-form:focus-within {
+      border-color: var(--border-strong);
+    }
+
+    .pill-form input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 0.98rem;
+      line-height: 1.4;
+      min-height: 32px;
+    }
+
+    .pill-form input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .send-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--text-main);
+      color: #171717;
+      border: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+
+    .send-btn:hover {
+      opacity: 0.88;
+    }
+
+    .send-btn:active {
+      transform: scale(0.92);
+    }
+
+    .composer-hint {
+      text-align: center;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    /* Minimal Training Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(0, 0, 0, 0.68);
+      backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+      animation: fadeIn 0.16s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 620px;
+      max-height: 86dvh;
+      background: var(--bg-modal);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-header h3 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .modal-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 500;
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--bg-surface-hover);
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .btn.primary:hover {
+      background: var(--accent-hover);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 190px;
+      background: #1b1b1b;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+      padding: 12px 14px;
+      font-family: inherit;
+      font-size: 0.92rem;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+    }
+
+    textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .toast {
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+      color: var(--accent);
+      min-height: 18px;
+    }
+
+    .toast.error {
+      color: #fca5a5;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+    <!-- Einklappbare Seitenleiste (#171717) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-top">
+        <button id="newChatBtn" class="new-chat-btn" title="Neuen Chat starten">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Neuer Chat</span>
+        </button>
+        <button id="closeSidebarBtn" class="icon-btn" title="Seitenleiste einklappen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-section-label">Verlauf</div>
+      <div id="chatHistoryList" class="chat-history-list"></div>
+
+      <div class="sidebar-footer">
+        <button id="openTrainingBtn" class="sidebar-action-btn">
+          <span>🧠</span> <span>Training</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Hauptbereich (#212121) -->
+    <main class="main-area">
+      <header class="top-header">
+        <div class="header-left">
+          <button id="toggleSidebarBtn" class="icon-btn" title="Menü öffnen/schließen">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
+          <div class="model-badge">LenGPT</div>
+        </div>
+        <div class="header-right">
+          <div id="syncIndicator" class="sync-indicator offline" title="Supabase Cloud-Sync Status">
+            <span class="sync-dot"></span>
+            <span id="syncText">Offline lokal</span>
+          </div>
+        </div>
+      </header>
+
+      <div id="chatScroll" class="chat-scroll">
+        <div id="chatContainer" class="chat-container"></div>
+      </div>
+
+      <div class="composer-wrapper">
+        <div class="composer-inner">
+          <form id="chatForm" class="pill-form" autocomplete="off">
+            <input
+              id="chatInput"
+              type="text"
+              placeholder="Nachricht an LenGPT…"
+              aria-label="Nachricht an LenGPT"
+            />
+            <button type="submit" class="send-btn" title="Senden" aria-label="Senden">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </form>
+          <div class="composer-hint">
+            LenGPT lernt aus jeder Nachricht &amp; synchronisiert automatisch mit der Cloud
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Minimalistisches Training-Modal -->
+  <div id="trainingModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🧠 Training</h3>
+        <button class="icon-btn close-modal" data-close="trainingModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.88rem; color: var(--text-secondary);">
+          Füge Texte oder Dialoge im Format <code>Frage: …</code> / <code>Antwort: …</code> ein, damit LenGPT neue Muster sofort lernt und dauerhaft in der Cloud sichert.
+        </p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="loadStarterBtn" class="btn" type="button">✨ Starter-Daten laden</button>
+          <button id="clearTrainingBtn" class="btn" type="button">Feld leeren</button>
+        </div>
+        <textarea id="trainingTextarea" placeholder="Beispiel:&#10;Frage: Wie geht es dir?&#10;Antwort: Mir geht es super, ich lerne jeden Tag neue Muster von dir!"></textarea>
+        <div id="trainingToast" class="toast"></div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size: 0.78rem; color: var(--text-muted);">Automatischer Cloud-Sync aktiv</span>
+        <button id="submitTrainingBtn" class="btn primary" type="button">🚀 Jetzt lernen</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =====================================================================
+         1. Hardcodierte Supabase Cloud-Sync Konfiguration
+         ===================================================================== */
+      const SUPABASE_REST_URL = 'https://vmjmzlwontzrpsezdsqs.supabase.co/rest/v1/';
+      const SUPABASE_KEY = 'sb_publishable_VU7GhkSFBey9A6L3XEBQdw_UZRmv--V';
+      const MEMORY_ID = 'len-main';
+      const REST_BASE = SUPABASE_REST_URL.replace(/\/+$/, '');
+
+      /* =====================================================================
+         2. Lokaler Sofort-Speicher: IndexedDB mit localStorage-Fallback
+         ===================================================================== */
+      const DB_NAME = 'LenGPT_DB_v2';
+      const STORE_NAME = 'state_store';
+      const STATE_KEY = 'lengpt_full_state';
+      const LS_FALLBACK_KEY = 'lengpt_full_state_fallback';
+
+      class LocalStore {
+        constructor() {
+          this.db = null;
+          this.ready = this.initDB();
+        }
+
+        initDB() {
+          return new Promise((resolve) => {
+            if (!('indexedDB' in window)) {
+              resolve(false);
+              return;
+            }
+            try {
+              const req = indexedDB.open(DB_NAME, 1);
+              req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                  db.createObjectStore(STORE_NAME);
+                }
+              };
+              req.onsuccess = (e) => {
+                this.db = e.target.result;
+                resolve(true);
+              };
+              req.onerror = () => resolve(false);
+            } catch {
+              resolve(false);
+            }
+          });
+        }
+
+        async load() {
+          await this.ready;
+          if (this.db) {
+            return new Promise((resolve) => {
+              try {
+                const tx = this.db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).get(STATE_KEY);
+                req.onsuccess = () => resolve(req.result || this.loadFallback());
+                req.onerror = () => resolve(this.loadFallback());
+              } catch {
+                resolve(this.loadFallback());
+              }
+            });
+          }
+          return this.loadFallback();
+        }
+
+        async save(data) {
+          await this.ready;
+          try {
+            localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(data));
+          } catch { /* Quota ignorieren */ }
+
+          if (this.db) {
+            return new Promise((resolve) => {
+              try {
+                const tx = this.db.transaction(STORE_NAME, 'readwrite');
+                tx.objectStore(STORE_NAME).put(data, STATE_KEY);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => resolve(false);
+              } catch {
+                resolve(false);
+              }
+            });
+          }
+          return true;
+        }
+
+        loadFallback() {
+          try {
+            const raw = localStorage.getItem(LS_FALLBACK_KEY);
+            return raw ? JSON.parse(raw) : null;
+          } catch {
+            return null;
+          }
+        }
+      }
+
+      /* =====================================================================
+         3. Selbstlernende N-Gramm / Markov-Ketten-Engine (Reines JS)
+         ===================================================================== */
+      class LenGPTBrain {
+        constructor() {
+          this.order = 2;
+          this.temperature = 0.8;
+          this.maxLength = 30;
+          this.vocab = new Set();
+          this.transitions = {};
+          this.starts = [];
+          this.qaPairs = [];
+        }
+
+        tokenize(text) {
+          if (!text || typeof text !== 'string') return [];
+          const cleaned = text
+            .replace(/[\r\n]+/g, ' \n ')
+            .replace(/([.!?,;:„“"()])/g, ' $1 ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (!cleaned) return [];
+          return cleaned.split(' ').filter(t => t.length > 0 && t !== '\n');
+        }
+
+        learnSequence(tokens) {
+          if (tokens.length === 0) return 0;
+          let added = 0;
+          for (const t of tokens) this.vocab.add(t.toLowerCase());
+
+          this.starts.push(tokens[0]);
+          if (this.starts.length > 500) this.starts.shift();
+
+          for (let ord = 1; ord <= 4; ord++) {
+            for (let i = 0; i < tokens.length - ord; i++) {
+              const key = tokens.slice(i, i + ord).map(w => w.toLowerCase()).join(' ');
+              const next = tokens[i + ord];
+              if (!this.transitions[key]) this.transitions[key] = {};
+              this.transitions[key][next] = (this.transitions[key][next] || 0) + 1;
+              added++;
+            }
+          }
+          return added;
+        }
+
+        learnText(rawText) {
+          if (!rawText || !rawText.trim()) return { tokens: 0, transitions: 0 };
+          let totalTokens = 0;
+          let totalTransitions = 0;
+          const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          let lastQuestion = null;
+
+          for (const line of lines) {
+            const qMatch = line.match(/^frage:\s*(.+)$/i);
+            const aMatch = line.match(/^antwort:\s*(.+)$/i);
+
+            if (qMatch) {
+              lastQuestion = qMatch[1].trim();
+              const tks = this.tokenize(lastQuestion);
+              totalTokens += tks.length;
+              totalTransitions += this.learnSequence(tks);
+            } else if (aMatch) {
+              const ans = aMatch[1].trim();
+              const tks = this.tokenize(ans);
+              totalTokens += tks.length;
+              totalTransitions += this.learnSequence(tks);
+              if (lastQuestion) {
+                this.qaPairs.push({
+                  qTokens: this.tokenize(lastQuestion).map(w => w.toLowerCase()),
+                  answer: ans
+                });
+                if (this.qaPairs.length > 400) this.qaPairs.shift();
+                lastQuestion = null;
+              }
+            } else {
+              const tks = this.tokenize(line);
+              totalTokens += tks.length;
+              totalTransitions += this.learnSequence(tks);
+            }
+          }
+          return { tokens: totalTokens, transitions: totalTransitions };
+        }
+
+        sampleNext(candidates) {
+          const entries = Object.entries(candidates);
+          if (entries.length === 0) return null;
+          if (entries.length === 1) return entries[0][0];
+
+          const temp = Math.max(0.1, this.temperature);
+          const weights = entries.map(([, count]) => Math.pow(count, 1 / temp));
+          const sum = weights.reduce((a, b) => a + b, 0);
+          let r = Math.random() * sum;
+          for (let i = 0; i < entries.length; i++) {
+            r -= weights[i];
+            if (r <= 0) return entries[i][0];
+          }
+          return entries[entries.length - 1][0];
+        }
+
+        findBestQA(inputTokens) {
+          if (this.qaPairs.length === 0 || inputTokens.length === 0) return null;
+          const lowerSet = new Set(inputTokens.map(w => w.toLowerCase()).filter(w => !/^[.!?,;:„“"()]$/.test(w)));
+          if (lowerSet.size === 0) return null;
+
+          let bestScore = 0;
+          let bestAns = null;
+          for (const pair of this.qaPairs) {
+            let matches = 0;
+            for (const qt of pair.qTokens) {
+              if (lowerSet.has(qt)) matches++;
+            }
+            const score = matches / Math.max(1, pair.qTokens.length);
+            if (score > bestScore && score >= 0.45) {
+              bestScore = score;
+              bestAns = pair.answer;
+            }
+          }
+          return bestAns;
+        }
+
+        generateResponse(userText) {
+          if (Object.keys(this.transitions).length === 0) {
+            return 'Ich lerne noch von Grund auf! Schreib mir einfach mehr oder öffne links „Training“, um mir Texte beizubringen.';
+          }
+
+          const inputTokens = this.tokenize(userText);
+          const qaHit = this.findBestQA(inputTokens);
+          if (qaHit && Math.random() < 0.85) return qaHit;
+
+          let output = [];
+          const lowerInput = inputTokens.map(t => t.toLowerCase());
+          let seedKey = null;
+
+          for (let ord = Math.min(this.order, lowerInput.length); ord >= 1; ord--) {
+            const candidates = [];
+            for (let i = 0; i <= lowerInput.length - ord; i++) {
+              const k = lowerInput.slice(i, i + ord).join(' ');
+              if (this.transitions[k]) {
+                candidates.push({ key: k, raw: inputTokens.slice(i, i + ord) });
+              }
+            }
+            if (candidates.length > 0) {
+              const picked = candidates[Math.floor(Math.random() * candidates.length)];
+              seedKey = picked.key;
+              output = [...picked.raw];
+              break;
+            }
+          }
+
+          if (!seedKey) {
+            const start = this.starts.length > 0
+              ? this.starts[Math.floor(Math.random() * this.starts.length)]
+              : Object.keys(this.transitions)[0];
+            if (!start) return 'Erzähl mir noch ein bisschen mehr!';
+            output = [start];
+          }
+
+          for (let step = 0; step < this.maxLength; step++) {
+            let nextWord = null;
+            for (let ord = Math.min(this.order, output.length); ord >= 1; ord--) {
+              const key = output.slice(output.length - ord).map(w => w.toLowerCase()).join(' ');
+              if (this.transitions[key]) {
+                nextWord = this.sampleNext(this.transitions[key]);
+                break;
+              }
+            }
+            if (!nextWord) break;
+            output.push(nextWord);
+            if (output.length >= 6 && /^[.!?]$/.test(nextWord)) break;
+          }
+
+          let text = output.join(' ')
+            .replace(/\s+([.!?,;:”")])/g, '$1')
+            .replace(/([„"(])\s+/g, '$1');
+          if (text.length > 0) text = text.charAt(0).toUpperCase() + text.slice(1);
+          return text;
+        }
+
+        toJSON() {
+          return {
+            order: this.order,
+            temperature: this.temperature,
+            maxLength: this.maxLength,
+            vocab: Array.from(this.vocab),
+            transitions: this.transitions,
+            starts: this.starts,
+            qaPairs: this.qaPairs
+          };
+        }
+
+        fromJSON(data) {
+          if (!data || typeof data !== 'object') return;
+          this.order = Number(data.order) || 2;
+          this.temperature = Number(data.temperature) || 0.8;
+          this.maxLength = Number(data.maxLength) || 30;
+          this.vocab = new Set(Array.isArray(data.vocab) ? data.vocab : []);
+          this.transitions = data.transitions && typeof data.transitions === 'object' ? data.transitions : {};
+          this.starts = Array.isArray(data.starts) ? data.starts : [];
+          this.qaPairs = Array.isArray(data.qaPairs) ? data.qaPairs : [];
+        }
+
+        hasData() {
+          return this.vocab.size > 0 || Object.keys(this.transitions).length > 0;
+        }
+      }
+
+      /* =====================================================================
+         4. App-Zustand & DOM
+         ===================================================================== */
+      const STARTER_TEXT = [
+        'Frage: Hallo',
+        'Antwort: Hallo! Schön, dass du da bist. Was möchtest du mir heute beibringen?',
+        'Frage: Wie geht es dir?',
+        'Antwort: Mir geht es super! Ich lerne gerade neue Wortmuster von dir.',
+        'Frage: Wer bist du?',
+        'Antwort: Ich bin LenGPT, deine eigene selbstlernende KI mit Cloud-Speicher.',
+        'Künstliche Intelligenz erkennt Muster in Sprache und lernt mit jedem neuen Satz dazu.',
+        'Je mehr Texte und Dialoge wir teilen, desto besser werden meine Antworten.'
+      ].join('\n');
+
+      const localStore = new LocalStore();
+      const brain = new LenGPTBrain();
+
+      let appState = {
+        threads: [],
+        activeThreadId: null
+      };
+
+      const el = {
+        sidebar: document.getElementById('sidebar'),
+        sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+        toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
+        closeSidebarBtn: document.getElementById('closeSidebarBtn'),
+        newChatBtn: document.getElementById('newChatBtn'),
+        chatHistoryList: document.getElementById('chatHistoryList'),
+        openTrainingBtn: document.getElementById('openTrainingBtn'),
+        syncIndicator: document.getElementById('syncIndicator'),
+        syncText: document.getElementById('syncText'),
+        chatScroll: document.getElementById('chatScroll'),
+        chatContainer: document.getElementById('chatContainer'),
+        chatForm: document.getElementById('chatForm'),
+        chatInput: document.getElementById('chatInput'),
+        trainingModal: document.getElementById('trainingModal'),
+        trainingTextarea: document.getElementById('trainingTextarea'),
+        loadStarterBtn: document.getElementById('loadStarterBtn'),
+        clearTrainingBtn: document.getElementById('clearTrainingBtn'),
+        submitTrainingBtn: document.getElementById('submitTrainingBtn'),
+        trainingToast: document.getElementById('trainingToast')
+      };
+
+      /* =====================================================================
+         5. Supabase Cloud-Sync (Automatisch & Debounced)
+         ===================================================================== */
+      function setSyncStatus(mode, text) {
+        el.syncIndicator.classList.remove('online', 'saving', 'offline');
+        el.syncIndicator.classList.add(mode);
+        el.syncText.textContent = text;
+      }
+
+      function buildPayload() {
+        return {
+          version: 3,
+          brain: brain.toJSON(),
+          threads: appState.threads,
+          activeThreadId: appState.activeThreadId
+        };
+      }
+
+      function applyPayload(data) {
+        if (!data || typeof data !== 'object') return false;
+        let applied = false;
+
+        if (data.brain) {
+          brain.fromJSON(data.brain);
+          applied = true;
+        } else if (data.transitions || data.vocab) {
+          brain.fromJSON(data);
+          applied = true;
+        }
+
+        if (Array.isArray(data.threads) && data.threads.length > 0) {
+          appState.threads = data.threads;
+          appState.activeThreadId = data.activeThreadId || data.threads[0].id;
+          applied = true;
+        }
+        return applied;
+      }
+
+      async function pushToSupabase() {
+        try {
+          const res = await fetch(`${REST_BASE}/lengpt_memory?on_conflict=id`, {
+            method: 'POST',
+            headers: {
+              'apikey': SUPABASE_KEY,
+              'Authorization': `Bearer ${SUPABASE_KEY}`,
+              'Content-Type': 'application/json',
+              'Prefer': 'resolution=merge-duplicates,return=minimal'
+            },
+            body: JSON.stringify({
+              id: MEMORY_ID,
+              brain_json: buildPayload(),
+              updated_at: new Date().toISOString()
+            })
+          });
+
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          setSyncStatus('online', 'Synchronisiert');
+          return true;
+        } catch {
+          setSyncStatus('offline', 'Offline lokal');
+          return false;
+        }
+      }
+
+      async function pullFromSupabase() {
+        try {
+          const res = await fetch(
+            `${REST_BASE}/lengpt_memory?id=eq.${encodeURIComponent(MEMORY_ID)}&select=brain_json,updated_at`,
+            {
+              method: 'GET',
+              headers: {
+                'apikey': SUPABASE_KEY,
+                'Authorization': `Bearer ${SUPABASE_KEY}`,
+                'Content-Type': 'application/json'
+              }
+            }
+          );
+
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+
+          const rows = await res.json();
+          if (Array.isArray(rows) && rows.length > 0 && rows[0].brain_json) {
+            const remote = rows[0].brain_json;
+            if (applyPayload(remote)) {
+              await localStore.save(buildPayload());
+              renderSidebar();
+              renderChat();
+            }
+          }
+          setSyncStatus('online', 'Cloud aktiv');
+          return true;
+        } catch {
+          setSyncStatus('offline', 'Offline lokal');
+          return false;
+        }
+      }
+
+      let syncTimer = null;
+      function scheduleSaveAndSync() {
+        setSyncStatus('saving', 'Speichert…');
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(async () => {
+          await localStore.save(buildPayload());
+          await pushToSupabase();
+        }, 350);
+      }
+
+      function showToast(target, msg, isError = false) {
+        target.textContent = msg;
+        target.classList.toggle('error', isError);
+        clearTimeout(target._timer);
+        target._timer = setTimeout(() => { target.textContent = ''; }, 3500);
+      }
+
+      /* =====================================================================
+         6. Chat- & Sidebar-Rendering
+         ===================================================================== */
+      function getActiveThread() {
+        return appState.threads.find(t => t.id === appState.activeThreadId) || null;
+      }
+
+      function createNewThread(switchTo = true, shouldSync = true) {
+        const id = 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const thread = {
+          id,
+          title: 'Neuer Chat',
+          createdAt: Date.now(),
+          messages: []
+        };
+        appState.threads.unshift(thread);
+        if (switchTo) appState.activeThreadId = id;
+        renderSidebar();
+        renderChat();
+        if (shouldSync) scheduleSaveAndSync();
+        return thread;
+      }
+
+      function renderSidebar() {
+        el.chatHistoryList.innerHTML = '';
+        for (const t of appState.threads) {
+          const item = document.createElement('div');
+          item.className = 'history-item' + (t.id === appState.activeThreadId ? ' active' : '');
+
+          const title = document.createElement('span');
+          title.className = 'history-title';
+          title.textContent = t.title || 'Neuer Chat';
+          item.appendChild(title);
+
+          const delBtn = document.createElement('button');
+          delBtn.className = 'history-del-btn';
+          delBtn.title = 'Chat löschen';
+          delBtn.textContent = '✕';
+          delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            appState.threads = appState.threads.filter(x => x.id !== t.id);
+            if (appState.activeThreadId === t.id) {
+              appState.activeThreadId = appState.threads.length > 0 ? appState.threads[0].id : null;
+            }
+            if (!appState.activeThreadId) {
+              createNewThread(true, true);
+            } else {
+              renderSidebar();
+              renderChat();
+              scheduleSaveAndSync();
+            }
+          });
+          item.appendChild(delBtn);
+
+          item.addEventListener('click', () => {
+            appState.activeThreadId = t.id;
+            renderSidebar();
+            renderChat();
+            scheduleSaveAndSync();
+            closeMobileSidebar();
+          });
+
+          el.chatHistoryList.appendChild(item);
+        }
+      }
+
+      function renderChat() {
+        const thread = getActiveThread();
+        el.chatContainer.innerHTML = '';
+
+        if (!thread || thread.messages.length === 0) {
+          const welcome = document.createElement('div');
+          welcome.className = 'welcome-screen';
+          welcome.innerHTML = `
+            <div class="welcome-logo">L</div>
+            <h2>Wie kann ich dir helfen?</h2>
+            <p>Ich bin <strong>LenGPT</strong> – deine selbstlernende KI. Jede Nachricht erweitert mein Wissen automatisch.</p>
+            <div class="suggestion-grid">
+              <button type="button" class="suggestion-card" data-prompt="Hallo, wie geht es dir?">
+                <strong>Begrüßung testen</strong>
+                Hallo, wie geht es dir?
+              </button>
+              <button type="button" class="suggestion-card" data-prompt="Wer bist du?">
+                <strong>Über LenGPT</strong>
+                Wer bist du?
+              </button>
+            </div>
+          `;
+          welcome.querySelectorAll('.suggestion-card').forEach(btn => {
+            btn.addEventListener('click', () => {
+              el.chatInput.value = btn.dataset.prompt;
+              el.chatForm.dispatchEvent(new Event('submit'));
+            });
+          });
+          el.chatContainer.appendChild(welcome);
+          return;
+        }
+
+        for (const msg of thread.messages) {
+          const row = document.createElement('div');
+          row.className = `msg-row ${msg.role}`;
+
+          if (msg.role === 'bot') {
+            const avatar = document.createElement('div');
+            avatar.className = 'bot-avatar';
+            avatar.textContent = 'L';
+            row.appendChild(avatar);
+          }
+
+          const content = document.createElement('div');
+          content.className = 'msg-content';
+
+          const bubble = document.createElement('div');
+          bubble.className = 'msg-bubble';
+          bubble.textContent = msg.text;
+          content.appendChild(bubble);
+
+          if (msg.meta) {
+            const meta = document.createElement('div');
+            meta.className = 'msg-meta';
+            meta.textContent = msg.meta;
+            content.appendChild(meta);
+          }
+
+          row.appendChild(content);
+          el.chatContainer.appendChild(row);
+        }
+
+        el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+      }
+
+      /* =====================================================================
+         7. UI-Interaktionen
+         ===================================================================== */
+      function isMobile() {
+        return window.innerWidth <= 820;
+      }
+
+      function toggleSidebar() {
+        if (isMobile()) {
+          const open = el.sidebar.classList.toggle('open-mobile');
+          el.sidebarBackdrop.classList.toggle('visible', open);
+        } else {
+          el.sidebar.classList.toggle('collapsed');
+        }
+      }
+
+      function closeMobileSidebar() {
+        el.sidebar.classList.remove('open-mobile');
+        el.sidebarBackdrop.classList.remove('visible');
+      }
+
+      el.toggleSidebarBtn.addEventListener('click', toggleSidebar);
+      el.closeSidebarBtn.addEventListener('click', () => {
+        if (isMobile()) closeMobileSidebar();
+        else el.sidebar.classList.add('collapsed');
+      });
+      el.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+
+      el.newChatBtn.addEventListener('click', () => {
+        createNewThread(true, true);
+        closeMobileSidebar();
+        el.chatInput.focus();
+      });
+
+      el.openTrainingBtn.addEventListener('click', () => {
+        el.trainingModal.classList.add('open');
+        closeMobileSidebar();
+      });
+
+      document.querySelectorAll('.close-modal').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById(btn.dataset.close).classList.remove('open');
+        });
+      });
+
+      el.trainingModal.addEventListener('click', (e) => {
+        if (e.target === el.trainingModal) el.trainingModal.classList.remove('open');
+      });
+
+      el.loadStarterBtn.addEventListener('click', () => {
+        el.trainingTextarea.value = STARTER_TEXT;
+        showToast(el.trainingToast, 'Starter-Daten geladen – klicke auf „Jetzt lernen“.');
+      });
+
+      el.clearTrainingBtn.addEventListener('click', () => {
+        el.trainingTextarea.value = '';
+        el.trainingToast.textContent = '';
+      });
+
+      el.submitTrainingBtn.addEventListener('click', () => {
+        const text = el.trainingTextarea.value.trim();
+        if (!text) {
+          showToast(el.trainingToast, 'Bitte zuerst Text einfügen.', true);
+          return;
+        }
+        const res = brain.learnText(text);
+        scheduleSaveAndSync();
+        showToast(el.trainingToast, `Gelernt: +${res.tokens} Tokens & ${res.transitions} Übergänge!`);
+      });
+
+      el.chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = el.chatInput.value.trim();
+        if (!text) return;
+        el.chatInput.value = '';
+
+        let thread = getActiveThread();
+        if (!thread) thread = createNewThread(true, false);
+
+        if (thread.messages.length === 0) {
+          thread.title = text.length > 32 ? text.slice(0, 32) + '…' : text;
+        }
+
+        const time = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        thread.messages.push({ role: 'user', text, meta: time });
+
+        brain.learnText(text);
+        const reply = brain.generateResponse(text);
+        thread.messages.push({ role: 'bot', text: reply });
+
+        renderSidebar();
+        renderChat();
+        scheduleSaveAndSync();
+      });
+
+      /* =====================================================================
+         8. Initialisierung (Sofort lokal starten + Cloud im Hintergrund laden)
+         ===================================================================== */
+      async function init() {
+        const localData = await localStore.load();
+        if (localData) {
+          applyPayload(localData);
+        }
+        if (appState.threads.length === 0) {
+          createNewThread(true, false);
+        } else {
+          renderSidebar();
+          renderChat();
+        }
+
+        // Im Hintergrund den neuesten Stand aus Supabase holen
+        pullFromSupabase();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
