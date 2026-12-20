@@ -1,0 +1,38 @@
+name: LenGPT Auto-Feed & Web Knowledge
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  feed-and-save:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch Wikipedia summaries and update knowledge base
+        env:
+          SUPABASE_REST_URL: ${{ secrets.SUPABASE_REST_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          MEMORY_ID: len-main
+        run: node scripts/lengpt-auto-feed.mjs
+
+      - name: Commit updated knowledge files
+        run: |
+          git config user.name "lengpt-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(lengpt): auto-feed web knowledge"
+            git push
+          fi
