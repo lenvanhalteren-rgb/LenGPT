@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>LenGPT Wikipedia-Zusammenfasser</title>
+  <style>
+    :root { --bg:#212121; --panel:#171717; --surface:#2f2f2f; --text:#ececec; --muted:#9a9a9a; --border:#333; --accent:#10a37f; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); min-height:100dvh; padding:16px; }
+    .wrap { max-width:780px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    h1 { font-size:1.15rem; margin:0; }
+    .badge { font-size:12px; color:var(--muted); background:var(--panel); border:1px solid var(--border); padding:4px 10px; border-radius:999px; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    input, select, textarea { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-size:15px; outline:none; font-family:inherit; }
+    input { flex:1; min-width:180px; }
+    textarea { width:100%; min-height:160px; resize:vertical; line-height:1.5; }
+    button { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:10px 16px; font-size:15px; font-weight:600; cursor:pointer; }
+    button.sec { background:var(--surface); border:1px solid var(--border); }
+    .meta { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+    .out { white-space:pre-wrap; line-height:1.55; font-size:15px; }
+    a { color:#5eead4; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>LenGPT Wikipedia-Zusammenfasser</h1>
+      <span class="badge" id="status">Bereit</span>
+    </header>
+
+    <div class="card">
+      <div class="row">
+        <input id="query" placeholder="Thema eingeben (z. B. Kölner Dom, Quantencomputer)…" />
+        <select id="lang">
+          <option value="de">DE</option>
+          <option value="en">EN</option>
+        </select>
+        <select id="sentences">
+          <option value="2">2 Sätze</option>
+          <option value="3" selected>3 Sätze</option>
+          <option value="5">5 Sätze</option>
+          <option value="8">8 Sätze</option>
+        </select>
+        <button id="fetchBtn">Laden &amp; zusammenfassen</button>
+      </div>
+      <textarea id="rawText" placeholder="Oder füge hier selbst einen langen Text ein…"></textarea>
+      <div class="row">
+        <button class="sec" id="sumBtn">Eingefügten Text zusammenfassen</button>
+        <button class="sec" id="copyQaBtn">Als Frage/Antwort kopieren</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="meta">
+        <span id="stats">Noch keine Zusammenfassung.</span>
+        <span id="source"></span>
+      </div>
+      <div class="out" id="output"></div>
+    </div>
+  </div>
+
+  <script>
+    const STOPWORDS = new Set([
+      "der","die","das","den","dem","des","ein","eine","einer","eines","einem","einen",
+      "und","oder","aber","ist","sind","war","waren","wird","werden","wurde","wurden",
+      "von","zu","mit","auf","für","in","im","an","am","als","auch","bei","nach","aus",
+      "sich","nicht","nur","noch","so","es","er","sie","wir","ihr","man","dass","wie",
+      "the","and","or","is","are","was","were","be","to","of","in","for","on","with","as","by","at","an","it","this","that"
+    ]);
+
+    const $ = (id) => document.getElementById(id);
+    let lastTitle = "";
+    let lastSummary = "";
+    let lastUrl = "";
+
+    function setStatus(t) { $("status").textContent = t; }
+
+    function splitSentences(text) {
+      return text
+        .replace(/\s+/g, " ")
+        .trim()
+        .split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ0-9"„])/)
+        .map(s => s.trim())
+        .filter(s => s.length > 25);
+    }
+
+    function summarize(text, maxSentences = 3) {
+      const sentences = splitSentences(text);
+      if (sentences.length <= maxSentences) return sentences.join(" ");
+
+      const freq = {};
+      for (const s of sentences) {
+        const words = s.toLowerCase().match(/[a-zäöüß]{3,}/g) || [];
+        for (const w of words) {
+          if (!STOPWORDS.has(w)) freq[w] = (freq[w] || 0) + 1;
+        }
+      }
+
+      const scored = sentences.map((s, idx) => {
+        const words = s.toLowerCase().match(/[a-zäöüß]{3,}/g) || [];
+        let score = 0;
+        for (const w of words) score += (freq[w] || 0);
+        score = score / Math.max(1, Math.sqrt(words.length));
+        if (idx === 0) score *= 1.35; // Einleitung bevorzugen
+        return { s, idx, score };
+      });
+
+      const top = scored
+        .sort((a, b) => b.score - a.score)
+        .slice(0, maxSentences)
+        .sort((a, b) => a.idx - b.idx);
+
+      return top.map(x => x.s).join(" ");
+    }
+
+    async function fetchWikipedia(term, lang) {
+      const sUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=1&format=json&origin=*`;
+      const sRes = await fetch(sUrl);
+      if (!sRes.ok) throw new Error(`Suche fehlgeschlagen (HTTP ${sRes.status})`);
+      const sData = await sRes.json();
+      const title = sData?.query?.search?.[0]?.title;
+      if (!title) throw new Error("Kein Wikipedia-Artikel gefunden.");
+
+      const aUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(title)}&format=json&origin=*`;
+      const aRes = await fetch(aUrl);
+      if (!aRes.ok) throw new Error(`Artikel-Abruf fehlgeschlagen (HTTP ${aRes.status})`);
+      const aData = await aRes.json();
+      const pages = aData?.query?.pages || {};
+      const page = Object.values(pages)[0];
+      if (!page?.extract) throw new Error("Artikel enthält keinen Text.");
+
+      return {
+        title: page.title,
+        text: page.extract,
+        url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, "_"))}`
+      };
+    }
+
+    function showResult(title, fullText, url) {
+      const maxS = Number($("sentences").value) || 3;
+      const sum = summarize(fullText, maxS);
+      lastTitle = title || $("query").value.trim() || "Thema";
+      lastSummary = sum;
+      lastUrl = url || "";
+
+      const origWords = fullText.trim().split(/\s+/).filter(Boolean).length;
+      const sumWords = sum.trim().split(/\s+/).filter(Boolean).length;
+
+      $("output").textContent = sum;
+      $("stats").textContent = `${origWords} → ${sumWords} Wörter`;
+      $("source").innerHTML = lastUrl ? `<a href="${lastUrl}" target="_blank" rel="noopener">Quelle: Wikipedia</a>` : "Eigener Text";
+    }
+
+    $("fetchBtn").addEventListener("click", async () => {
+      const q = $("query").value.trim();
+      if (!q) return;
+      setStatus("Lädt…");
+      try {
+        const hit = await fetchWikipedia(q, $("lang").value);
+        $("rawText").value = hit.text;
+        showResult(hit.title, hit.text, hit.url);
+        setStatus("Fertig");
+      } catch (e) {
+        setStatus("Fehler");
+        $("output").textContent = e.message || String(e);
+      }
+    });
+
+    $("sumBtn").addEventListener("click", () => {
+      const txt = $("rawText").value.trim();
+      if (!txt) return;
+      showResult("Eigener Text", txt, "");
+      setStatus("Zusammengefasst");
+    });
+
+    $("copyQaBtn").addEventListener("click", async () => {
+      if (!lastSummary) return;
+      const qa = `Frage: Was ist ${lastTitle}?\nAntwort: ${lastSummary}`;
+      await navigator.clipboard.writeText(qa);
+      setStatus("Kopiert!");
+    });
+  </script>
+</body>
+</html>
