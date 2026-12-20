@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>LenGPT Web</title>
+  <style>
+    :root { --bg:#212121; --panel:#171717; --text:#ececec; --muted:#9a9a9a; --border:#2f2f2f; --accent:#10a37f; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100dvh; }
+    header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--border); }
+    .status { font-size:12px; color:var(--muted); }
+    main { flex:1; overflow:auto; padding:16px; max-width:820px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:12px; }
+    .msg { padding:12px 14px; border-radius:14px; line-height:1.45; white-space:pre-wrap; }
+    .user { background:#2f2f2f; align-self:flex-end; max-width:85%; }
+    .bot { background:var(--panel); border:1px solid var(--border); align-self:flex-start; max-width:92%; }
+    .bar { display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--border); max-width:820px; width:100%; margin:0 auto; }
+    input { flex:1; background:#262626; color:var(--text); border:1px solid var(--border); border-radius:999px; padding:11px 16px; font-size:15px; outline:none; }
+    button { background:var(--accent); color:#fff; border:0; border-radius:999px; padding:10px 16px; font-weight:600; cursor:pointer; }
+    button.secondary { background:#2f2f2f; color:var(--text); }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>LenGPT Web</strong>
+    <span class="status" id="status">Bereit</span>
+  </header>
+
+  <main id="chat">
+    <div class="msg bot">Schick mir eine URL (z. B. https://de.wikipedia.org/wiki/...) oder „web: Thema“. Ich lade den Text, lerne Muster daraus und speichere in Supabase.</div>
+  </main>
+
+  <form class="bar" id="form">
+    <button type="button" class="secondary" id="fetchBtn">Web laden</button>
+    <input id="input" placeholder="Nachricht, URL oder Thema eingeben…" autocomplete="off" />
+    <button type="submit">Senden</button>
+  </form>
+
+  <script>
+    const SUPABASE_REST = "https://vmjmzlwontzrpsezdsqs.supabase.co/rest/v1/";
+    const SUPABASE_KEY  = "sb_publishable_VU7GhkSFBey9A6L3XEBQdw_UZRmv--V";
+    const MEMORY_ID     = "len-web";
+
+    const chatEl = document.getElementById("chat");
+    const statusEl = document.getElementById("status");
+    const inputEl = document.getElementById("input");
+
+    let brain = { n: 2, transitions: {} };
+
+    function setStatus(t) { statusEl.textContent = t; }
+
+    function addMsg(text, role) {
+      const d = document.createElement("div");
+      d.className = "msg " + role;
+      d.textContent = text;
+      chatEl.appendChild(d);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function learnText(text) {
+      const tokens = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+      for (let i = 0; i < tokens.length - brain.n; i++) {
+        const key = tokens.slice(i, i + brain.n).join(" ");
+        const next = tokens[i + brain.n];
+        brain.transitions[key] ??= {};
+        brain.transitions[key][next] = (brain.transitions[key][next] || 0) + 1;
+      }
+    }
+
+    function generateReply(prompt) {
+      const words = prompt.trim().split(/\s+/).filter(Boolean);
+      let current = words.slice(-brain.n).join(" ");
+      const keys = Object.keys(brain.transitions);
+      if (!keys.length) return "Noch keine Muster gelernt. Lade zuerst eine Seite oder schreib mir mehr.";
+      if (!brain.transitions[current]) current = keys[Math.floor(Math.random() * keys.length)];
+
+      const out = [current];
+      for (let i = 0; i < 28; i++) {
+        const nextMap = brain.transitions[current];
+        if (!nextMap) break;
+        const entries = Object.entries(nextMap);
+        const total = entries.reduce((s, [, c]) => s + c, 0);
+        let r = Math.random() * total, picked = entries[0][0];
+        for (const [w, c] of entries) { r -= c; if (r <= 0) { picked = w; break; } }
+        out.push(picked);
+        current = out.slice(-brain.n).join(" ");
+      }
+      return out.join(" ");
+    }
+
+    async function fetchWebContent(queryOrUrl) {
+      setStatus("Lade Web…");
+      let url = queryOrUrl.trim();
+      if (!/^https?:\/\//i.test(url)) {
+        const searchUrl = `https://de.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(url)}&format=json&origin=*`;
+        const res = await fetch(searchUrl);
+        const data = await res.json();
+        const title = data?.query?.search?.[0]?.title;
+        if (!title) throw new Error("Kein Treffer gefunden.");
+        url = `https://de.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+      }
+      const readerUrl = `https://r.jina.ai/http://${url.replace(/^https?:\/\//i, "")}`;
+      const res = await fetch(readerUrl);
+      if (!res.ok) throw new Error("Web-Abruf blockiert.");
+      const text = (await res.text()).slice(0, 8000);
+      learnText(text);
+      await saveCloud();
+      setStatus("Gelernt & Cloud sync");
+      return `Quelle gelernt: ${url}`;
+    }
+
+    async function loadCloud() {
+      try {
+        const res = await fetch(`${SUPABASE_REST}lengpt_memory?id=eq.${MEMORY_ID}&select=brain_json`, {
+          headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+        });
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows[0]?.brain_json) {
+          brain = rows[0].brain_json;
+          setStatus("Cloud geladen");
+        }
+      } catch { setStatus("Offline"); }
+    }
+
+    async function saveCloud() {
+      try {
+        setStatus("Speichert…");
+        await fetch(`${SUPABASE_REST}lengpt_memory?on_conflict=id`, {
+          method: "POST",
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${SUPABASE_KEY}`,
+            "Content-Type": "application/json",
+            Prefer: "resolution=merge-duplicates"
+          },
+          body: JSON.stringify({ id: MEMORY_ID, brain_json: brain, updated_at: new Date().toISOString() })
+        });
+        setStatus("Cloud aktiv");
+      } catch { setStatus("Sync-Fehler"); }
+    }
+
+    document.getElementById("fetchBtn").addEventListener("click", async () => {
+      const q = inputEl.value.trim();
+      if (!q) return;
+      addMsg("Web: " + q, "user");
+      inputEl.value = "";
+      try { addMsg(await fetchWebContent(q), "bot"); }
+      catch (e) { addMsg("Fehler: " + e.message, "bot"); setStatus("Fehler"); }
+    });
+
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = inputEl.value.trim();
+      if (!text) return;
+      addMsg(text, "user");
+      inputEl.value = "";
+      try {
+        if (/^https?:\/\//i.test(text) || text.toLowerCase().startsWith("web:")) {
+          const target = text.replace(/^web:\s*/i, "");
+          addMsg(await fetchWebContent(target), "bot");
+          return;
+        }
+        learnText(text);
+        await saveCloud();
+        addMsg(generateReply(text), "bot");
+      } catch (err) {
+        addMsg("Fehler: " + err.message, "bot");
+      }
+    });
+
+    loadCloud();
+  </script>
+</body>
+</html>
