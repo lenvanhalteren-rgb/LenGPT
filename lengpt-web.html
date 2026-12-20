@@ -11,7 +11,7 @@
     header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--border); }
     .status { font-size:12px; color:var(--muted); }
     main { flex:1; overflow:auto; padding:16px; max-width:820px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:12px; }
-    .msg { padding:12px 14px; border-radius:14px; line-height:1.45; white-space:pre-wrap; }
+    .msg { padding:12px 14px; border-radius:14px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }
     .user { background:#2f2f2f; align-self:flex-end; max-width:85%; }
     .bot { background:var(--panel); border:1px solid var(--border); align-self:flex-start; max-width:92%; }
     .bar { display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--border); max-width:820px; width:100%; margin:0 auto; }
@@ -22,15 +22,15 @@
 <body>
   <header>
     <strong>LenGPT Web</strong>
-    <span class="status" id="status">Bereit</span>
+    <span class="status" id="status">Startet…</span>
   </header>
 
   <main id="chat">
-    <div class="msg bot">Stell mir eine Frage – ich suche automatisch im Web, lerne das Ergebnis und speichere es in Supabase.</div>
+    <div class="msg bot">Bereit. Stell eine Frage (z. B. „Was ist der Kölner Dom?“) – ich suche live im Web, lerne daraus und speichere in Supabase.</div>
   </main>
 
   <form class="bar" id="form">
-    <input id="input" placeholder="Frage stellen oder Text eingeben…" autocomplete="off" />
+    <input id="input" placeholder="Frage stellen…" autocomplete="off" />
     <button type="submit">Senden</button>
   </form>
 
@@ -42,12 +42,10 @@
     const chatEl = document.getElementById("chat");
     const statusEl = document.getElementById("status");
     const inputEl = document.getElementById("input");
+
     let brain = { n: 2, transitions: {} };
 
     const setStatus = (t) => { statusEl.textContent = t; };
-    const isQuestion = (t) =>
-      /[?]\s*$/.test(t) ||
-      /^(was|wer|wie|warum|weshalb|wo|wann|welche|erkl[aä]re|suche|finde|sag mir)\b/i.test(t.trim());
 
     function addMsg(text, role) {
       const d = document.createElement("div");
@@ -55,6 +53,18 @@
       d.textContent = text;
       chatEl.appendChild(d);
       chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function cleanQuery(q) {
+      return q
+        .replace(/[?!.]+$/g, "")
+        .replace(/^(was ist (ein|eine|der|die|das)|wer ist|wie funktioniert|warum|weshalb|wo liegt|wann war|erkl[aä]re (mir|mal)|sag mir (etwas [üu]ber|was [üu]ber)|suche (im web|nach))\s+/i, "")
+        .trim();
+    }
+
+    function isQuestion(t) {
+      return /[?]\s*$/.test(t) ||
+        /^(was|wer|wie|warum|weshalb|wo|wann|welche|erkl[aä]re|suche|finde|sag mir)\b/i.test(t.trim());
     }
 
     function learnText(text) {
@@ -67,53 +77,51 @@
       }
     }
 
-    function generateReply(prompt) {
-      const keys = Object.keys(brain.transitions);
-      if (!keys.length) return "Noch nichts gelernt. Stell eine Frage oder schick mir einen Text.";
-      const words = prompt.trim().split(/\s+/).filter(Boolean);
-      let current = words.slice(-brain.n).join(" ");
-      if (!brain.transitions[current]) current = keys[Math.floor(Math.random() * keys.length)];
-      const out = [current];
-      for (let i = 0; i < 28; i++) {
-        const nextMap = brain.transitions[current];
-        if (!nextMap) break;
-        const entries = Object.entries(nextMap);
-        const total = entries.reduce((s, [, c]) => s + c, 0);
-        let r = Math.random() * total, picked = entries[0][0];
-        for (const [w, c] of entries) { r -= c; if (r <= 0) { picked = w; break; } }
-        out.push(picked);
-        current = out.slice(-brain.n).join(" ");
-      }
-      return out.join(" ");
+    async function wikiLookup(lang, term) {
+      const searchUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=1&format=json&origin=*`;
+      const sRes = await fetch(searchUrl);
+      if (!sRes.ok) throw new Error(`Wiki-Suche HTTP ${sRes.status}`);
+      const sData = await sRes.json();
+      const title = sData?.query?.search?.[0]?.title;
+      if (!title) return null;
+
+      const sumUrl = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+      const sumRes = await fetch(sumUrl);
+      if (!sumRes.ok) return null;
+      const sum = await sumRes.json();
+      if (!sum.extract) return null;
+      return {
+        text: sum.extract,
+        source: sum.content_urls?.desktop?.page || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`
+      };
     }
 
-    async function webSearchAndLearn(query) {
+    async function ddgLookup(term) {
+      const res = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(term)}&format=json&no_html=1&skip_disambig=1`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.AbstractText) {
+        return { text: data.AbstractText, source: data.AbstractURL || "DuckDuckGo" };
+      }
+      return null;
+    }
+
+    async function webSearchAndLearn(rawQuery) {
+      const term = cleanQuery(rawQuery) || rawQuery.trim();
       setStatus("Suche im Web…");
-      const clean = query.replace(/[?]+$/g, "").replace(/^(sag mir etwas [üu]ber|erkl[aä]re|suche)\s+/i, "").trim();
 
-      const wikiRes = await fetch(`https://de.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}&format=json&origin=*`);
-      const wikiData = await wikiRes.json();
-      const title = wikiData?.query?.search?.[0]?.title;
-      if (title) {
-        const sumRes = await fetch(`https://de.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}`);
-        if (sumRes.ok) {
-          const sum = await sumRes.json();
-          if (sum.extract) {
-            learnText(sum.extract);
-            await saveCloud();
-            return `${sum.extract}\n\n(Quelle: ${sum.content_urls?.desktop?.page || title})`;
-          }
-        }
+      let hit = await wikiLookup("de", term);
+      if (!hit) hit = await wikiLookup("en", term);
+      if (!hit) hit = await ddgLookup(term);
+
+      if (!hit) {
+        setStatus("Kein Web-Treffer");
+        return `[WEB] Nichts zu „${term}“ gefunden.`;
       }
 
-      const ddgRes = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(clean)}&format=json&no_html=1&skip_disambig=1`);
-      const ddg = await ddgRes.json();
-      if (ddg.AbstractText) {
-        learnText(ddg.AbstractText);
-        await saveCloud();
-        return `${ddg.AbstractText}${ddg.AbstractURL ? `\n\n(Quelle: ${ddg.AbstractURL})` : ""}`;
-      }
-      return "Im Web nichts Passendes gefunden.";
+      learnText(hit.text);
+      await saveCloud();
+      return `[WEB] ${hit.text}\n\nQuelle: ${hit.source}`;
     }
 
     async function loadCloud() {
@@ -121,14 +129,15 @@
         const res = await fetch(`${SUPABASE_REST}lengpt_memory?id=eq.${MEMORY_ID}&select=brain_json`, {
           headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rows = await res.json();
         if (Array.isArray(rows) && rows[0]?.brain_json) {
           brain = rows[0].brain_json;
-          setStatus("Cloud aktiv");
-        } else {
-          setStatus("Offline lokal");
         }
-      } catch { setStatus("Offline lokal"); }
+        setStatus("Synchronisiert");
+      } catch (e) {
+        setStatus("Offline lokal");
+      }
     }
 
     async function saveCloud() {
@@ -142,10 +151,16 @@
             "Content-Type": "application/json",
             Prefer: "resolution=merge-duplicates"
           },
-          body: JSON.stringify({ id: MEMORY_ID, brain_json: brain, updated_at: new Date().toISOString() })
+          body: JSON.stringify({
+            id: MEMORY_ID,
+            brain_json: brain,
+            updated_at: new Date().toISOString()
+          })
         });
-        setStatus(res.ok ? "Cloud aktiv" : "Sync-Fehler");
-      } catch { setStatus("Offline lokal"); }
+        setStatus(res.ok ? "Synchronisiert" : `Sync-Fehler ${res.status}`);
+      } catch (e) {
+        setStatus("Sync-Fehler");
+      }
     }
 
     document.getElementById("form").addEventListener("submit", async (e) => {
@@ -154,13 +169,16 @@
       if (!text) return;
       addMsg(text, "user");
       inputEl.value = "";
-      if (isQuestion(text)) {
-        addMsg(await webSearchAndLearn(text), "bot");
-        return;
+
+      try {
+        if (isQuestion(text) || text.length > 0) {
+          const answer = await webSearchAndLearn(text);
+          addMsg(answer, "bot");
+        }
+      } catch (err) {
+        setStatus("Web-Fehler");
+        addMsg(`[FEHLER] ${err.message || err}`, "bot");
       }
-      learnText(text);
-      await saveCloud();
-      addMsg(generateReply(text), "bot");
     });
 
     loadCloud();
