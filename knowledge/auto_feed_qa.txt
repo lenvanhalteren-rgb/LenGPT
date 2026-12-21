@@ -1,6 +1,9 @@
 Frage: Was ist Algorithmus?
 Antwort: Ein Algorithmus ist eine eindeutige Handlungsvorschrift zur Lösung eines Problems oder einer Klasse von Problemen. Algorithmen bestehen aus endlich vielen, wohldefinierten Einzelschritten. Damit können sie zur Ausführung in ein Computerprogramm implementiert, aber auch in menschlicher Sprache formuliert werden. Bei der Problemlösung wird eine bestimmte Eingabe in eine bestimmte Ausgabe überführt. (Quelle: https://de.wikipedia.org/wiki/Algorithmus)
 
+Frage: Was ist Photosynthese?
+Antwort: Die Photosynthese ist ein physiologischer Prozess zur Erzeugung energiereicher Biomoleküle aus energieärmeren Stoffen mit Hilfe von Lichtenergie. Sie wird von Pflanzen, Algen und manchen Bakterien betrieben. Bei diesem biochemischen Vorgang wird Lichtenergie mit Hilfe von lichtabsorbierenden Farbstoffen wie Chlorophyll in chemische Energie umgewandelt. (Quelle: https://de.wikipedia.org/wiki/Photosynthese)
+
 Frage: Was ist GitHub?
 Antwort: GitHub is a proprietary developer platform that allows developers to create, store, manage, and share their code. It uses Git to provide distributed version control, and GitHub itself provides access control, bug tracking, software feature requests, task management, continuous integration, graphical interface, and wikis for every project. GitHub, headquartered in San Francisco, is operated by GitHub, Inc., a subsidiary of Microsoft since 2018. (Quelle: https://en.wikipedia.org/wiki/GitHub)
 
